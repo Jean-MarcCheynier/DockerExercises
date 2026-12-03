@@ -1,0 +1,275 @@
+/* ---------- Variables animables (amplitudes de pas, etc.) ---------- */
+@property --wa { syntax: '<number>'; inherits: true;  initial-value: 0; } /* amplitude marche  */
+@property --ra { syntax: '<number>'; inherits: true;  initial-value: 0; } /* amplitude course  */
+@property --tr { syntax: '<number>'; inherits: true;  initial-value: 0; } /* queue tendue      */
+@property --s  { syntax: '<number>'; inherits: false; initial-value: 0; } /* oscillation marche */
+@property --r  { syntax: '<number>'; inherits: false; initial-value: 0; } /* oscillation course */
+@property --bw { syntax: '<number>'; inherits: false; initial-value: 0; } /* rebond marche      */
+@property --br { syntax: '<number>'; inherits: false; initial-value: 0; } /* rebond course      */
+@property --sw { syntax: '<number>'; inherits: false; initial-value: 0; } /* balancement queue  */
+
+.cat-scene {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  background: #fff;
+  overflow: hidden;
+  transition: opacity .6s;
+}
+.ground {
+  position: absolute;
+  left: 0; right: 0;
+  bottom: 30%;
+  height: 3px;
+  border-radius: 2px;
+  background: #111;
+}
+
+/* La scène entière est retournée une fois sur deux :
+   le chat revient alors de l'autre côté, tourné dans l'autre sens. */
+.stage {
+  position: absolute;
+  inset: 0;
+  animation: dir 54s step-end infinite;
+}
+#cat {
+  position: absolute;
+  left: 0;
+  bottom: 30%;
+  width: 220px;
+  height: 132px;
+  will-change: transform;
+  transform: translateX(-220px);
+  animation:
+    path 27s linear infinite,
+    gaitW 27s linear infinite,
+    gaitR 27s linear infinite;
+}
+#turn {
+  width: 100%; height: 100%;
+  transform-origin: 50% 100%;
+  animation: turn 27s linear infinite;
+}
+.cat-scene svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.cat-scene svg * { transform-box: view-box; }
+.shadow {
+  position: absolute;
+  left: 25%; right: 25%;
+  bottom: -4px;
+  height: 8px;
+  border-radius: 50%;
+  background: rgba(0,0,0,.06);
+}
+
+/* ---------- Vue de profil ---------- */
+#side  { animation: showSide  27s linear infinite; }
+#front { animation: showFront 27s linear infinite; opacity: 0; }
+
+.leg {
+  transform-origin: var(--x) 74px;
+  transform: rotate(calc((var(--wa) * var(--s) + var(--ra) * var(--r)) * 1deg));
+  animation:
+    swingW 0.525s ease-in-out infinite alternate,
+    swingR 0.157s ease-in-out infinite alternate;
+  animation-delay: calc(var(--d) * -1.05s), calc(var(--d) * -0.314s);
+}
+#sBody {
+  transform: translateY(calc(-1px * (var(--bw) * var(--wa) * 0.05 + var(--br) * var(--ra) * 0.1667)));
+  animation:
+    bobW 0.2625s ease-out infinite alternate,
+    bobR 0.0785s ease-out infinite alternate;
+}
+#sHead {
+  transform-origin: 145px 60px;
+  animation: tilt 27s linear infinite;
+}
+#sTail {
+  transform-origin: 42px 60px;
+  transform: rotate(calc(var(--sw) * 6deg - var(--tr) * 46deg));
+  animation: sway 1.885s ease-in-out infinite alternate;
+}
+#sEye {
+  transform-origin: 154px 43px;
+  animation: blink 4.7s infinite;
+}
+
+/* ---------- Vue de face ---------- */
+#fHead {
+  transform-origin: 100px 70px;
+  animation: nod 2.83s ease-in-out infinite alternate;
+}
+#fEyes {
+  transform-origin: 100px 50px;
+  animation: blink 4.7s infinite -2s;
+}
+#fTail {
+  transform-origin: 124px 104px;
+  animation: fsway 1.57s ease-in-out infinite alternate;
+}
+
+/* ---------- Boucles continues ---------- */
+@keyframes swingW { from { --s: -1; } to { --s: 1; } }
+@keyframes swingR { from { --r: -1; } to { --r: 1; } }
+@keyframes bobW   { from { --bw: 0; } to { --bw: 1; } }
+@keyframes bobR   { from { --br: 0; } to { --br: 1; } }
+@keyframes sway   { from { --sw: -1; } to { --sw: 1; } }
+@keyframes fsway  { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+@keyframes nod    { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+@keyframes blink {
+  0%, 45%, 48%, 90%, 93%, 100% { transform: scaleY(1); }
+  46.5%, 91.5%                 { transform: scaleY(.1); }
+}
+
+/* ---------- Scénario (27 s par traversée) ----------
+   0.0s  caché            7.3s  caché
+   1.2s  passe la tête    8.3s  marche jusqu'au milieu (7 s)
+   2.9s  se recache      15.9s  se retourne vers nous et raconte une blague (7 s)
+   4.65s repasse la tête 23.8s  court se cacher de l'autre côté
+   5.35s penche la tête  25.0s  sorti                              */
+@keyframes dir {
+  0%   { transform: none; }
+  50%  { transform: scaleX(-1); }
+  100% { transform: scaleX(-1); }
+}
+
+@keyframes path {
+  0.000%      { transform: translateX(-220px); }
+  4.444%  { transform: translateX(-220px); animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+  7.037%  { transform: translateX(-145px); }
+  10.741% { transform: translateX(-145px); animation-timing-function: cubic-bezier(.32, 0, .67, 0); }
+  12.037% { transform: translateX(-220px); }
+  17.222% { transform: translateX(-220px); animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+  19.815% { transform: translateX(-132px); }
+  25.740% { transform: translateX(-132px); animation-timing-function: cubic-bezier(.32, 0, .67, 0); }
+  27.037% { transform: translateX(-220px); }
+  30.741% { transform: translateX(-220px); }
+  56.667% { transform: translateX(calc(50vw - 110px)); }
+  88.148% { transform: translateX(calc(50vw - 110px)); animation-timing-function: cubic-bezier(.4, 0, .9, .6); }
+  92.592% { transform: translateX(calc(100vw + 20px)); }
+  100.000%    { transform: translateX(calc(100vw + 20px)); }
+}
+
+@keyframes gaitW {
+  0.000%, 30.741%       { --wa: 0;  }
+  31.859%, 56.667%    { --wa: 22; }
+  57.756%, 100.000%       { --wa: 0;  }
+}
+@keyframes gaitR {
+  0.000%, 88.148%       { --ra: 0;  --tr: 0; }
+  89.267%, 92.592%    { --ra: 42; --tr: 1; }
+  93.696%, 100.000%       { --ra: 0;  --tr: 0; }
+}
+
+@keyframes tilt {
+  0.000%, 19.815%    { transform: rotate(0);      animation-timing-function: ease-in-out; }
+  21.111%, 24.445% { transform: rotate(-14deg); animation-timing-function: ease-in-out; }
+  25.740%, 100.000%  { transform: rotate(0); }
+}
+
+/* Rotation vers nous : on "écrase" l'image, on échange les vues, on la redéplie */
+@keyframes turn {
+  0.000%, 58.889%  { transform: scaleX(1);   animation-timing-function: ease-in; }
+  59.722%      { transform: scaleX(.02); animation-timing-function: ease-out; }
+  60.556%      { transform: scaleX(1); }
+  86.481%      { transform: scaleX(1);   animation-timing-function: ease-in; }
+  87.037%      { transform: scaleX(.02); animation-timing-function: ease-out; }
+  87.593%, 100.000% { transform: scaleX(1); }
+}
+@keyframes showSide {
+  0.000%, 59.715%    { opacity: 1; }
+  59.723%, 87.026% { opacity: 0; }
+  87.035%, 100.000%  { opacity: 1; }
+}
+@keyframes showFront {
+  0.000%, 59.715%    { opacity: 0; }
+  59.723%, 87.026% { opacity: 1; }
+  87.035%, 100.000%  { opacity: 0; }
+}
+
+
+
+/* ---------- Bulle de BD ---------- */
+#speech {
+  position: absolute;
+  left: 50%;
+  bottom: calc(30% + 150px);
+  max-width: min(340px, 80vw);
+  padding: 26px 30px;
+  background: #fff;
+  border: 3.5px solid #111;
+  border-radius: 50%;
+  font: bold 16px/1.3 "Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+  color: #111;
+  text-align: center;
+  transform: translateX(-50%) scale(0);
+  transform-origin: 50% 130%;
+  transition: transform .25s cubic-bezier(.3, 1.6, .5, 1);
+  pointer-events: none;
+  z-index: 2;
+}
+#speech.on { transform: translateX(-50%) scale(1); }
+/* queue de la bulle, vers la tête du chat */
+#speech::before, #speech::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  border-style: solid;
+  border-color: transparent;
+}
+#speech::before { top: 100%; margin-left: -6px; margin-top: -2px; border-width: 30px 12px 0 0; border-top-color: #111; }
+#speech::after  { top: 100%; margin-left: -2px; margin-top: -7px; border-width: 24px 7px 0 0; border-top-color: #fff; }
+
+/* ---------- La souris ---------- */
+#mouse {
+  position: absolute;
+  left: 0;
+  bottom: 30%;
+  width: 50px;
+  height: 30px;
+  opacity: 0;
+  will-change: transform;
+}
+#mFlip { position: absolute; inset: 0; transform-origin: 50% 100%; }
+.mleg  { transform-origin: var(--x) 25px; }
+#mouse.run .mleg { animation: mleg .06s linear infinite alternate; }
+#mTail { transform-origin: 8px 22px; animation: mtail .5s ease-in-out infinite alternate; }
+#mouse.run #mTail { animation-duration: .12s; }
+#mHead { transform-origin: 32px 20px; }
+#mouse.sniff #mHead { animation: sniff .11s ease-in-out infinite alternate; }
+@keyframes mleg  { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
+@keyframes mtail { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
+@keyframes sniff { from { transform: rotate(-4deg); }  to { transform: rotate(3deg) translateX(1px); } }
+
+.bubble {
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  font: bold 22px sans-serif;
+  color: #c33;
+  transform: translate(-50%, -4px) scale(0);
+  transition: transform .15s;
+  pointer-events: none;
+}
+.bubble.on { transform: translate(-50%, -4px) scale(1); }
+#couic {
+  position: absolute;
+  left: 0;
+  bottom: 30%;
+  font: bold 20px "Comic Neue", "Comic Sans MS", cursive;
+  text-transform: uppercase;
+  color: #111;
+  opacity: 0;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+#couic.on { opacity: 1; }
+
+/* Le chat assis, la souris coincée sous les pattes */
+#fMouse { display: none; }
+.caught #fMouse { display: inline; }
+
+@media (prefers-reduced-motion: reduce) {
+  .leg, #sBody, #sTail, #fTail, #fHead { animation: none; }
+}
