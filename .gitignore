@@ -1,0 +1,20 @@
+# Dépendances
+node_modules/
+
+# Builds
+dist/
+out-tsc/
+.angular/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Environnement / secrets
+.env
+.env.*
+
+# IDE / OS
+.idea/
+.DS_Store
+Thumbs.db

@@ -1,0 +1,29 @@
+# Git
+.git
+.gitignore
+
+# Dépendances et builds locaux (réinstallés / reconstruits dans l'image)
+**/node_modules
+**/dist
+**/out-tsc
+**/.angular
+
+# Logs
+**/*.log
+
+# Environnement / secrets
+**/.env
+**/.env.*
+
+# IDE / OS
+**/.vscode
+**/.idea
+**/.DS_Store
+
+# Docker
+dockerfile
+Dockerfile
+.dockerignore
+
+# Docs
+**/README.md
