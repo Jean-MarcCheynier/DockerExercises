@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Le chat</title>
+<style>
+  /* ---------- Variables animables (amplitudes de pas, etc.) ---------- */
+  @property --wa { syntax: '<number>'; inherits: true;  initial-value: 0; } /* amplitude marche  */
+  @property --ra { syntax: '<number>'; inherits: true;  initial-value: 0; } /* amplitude course  */
+  @property --tr { syntax: '<number>'; inherits: true;  initial-value: 0; } /* queue tendue      */
+  @property --s  { syntax: '<number>'; inherits: false; initial-value: 0; } /* oscillation marche */
+  @property --r  { syntax: '<number>'; inherits: false; initial-value: 0; } /* oscillation course */
+  @property --bw { syntax: '<number>'; inherits: false; initial-value: 0; } /* rebond marche      */
+  @property --br { syntax: '<number>'; inherits: false; initial-value: 0; } /* rebond course      */
+  @property --sw { syntax: '<number>'; inherits: false; initial-value: 0; } /* balancement queue  */
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: #fff;
+    overflow: hidden;
+  }
+  .ground {
+    position: absolute;
+    left: 0; right: 0;
+    bottom: 30%;
+    height: 3px;
+    border-radius: 2px;
+    background: #111;
+  }
+
+  /* La scène entière est retournée une fois sur deux :
+     le chat revient alors de l'autre côté, tourné dans l'autre sens. */
+  .stage {
+    position: absolute;
+    inset: 0;
+    animation: dir 54s step-end infinite;
+  }
+  #cat {
+    position: absolute;
+    left: 0;
+    bottom: 30%;
+    width: 220px;
+    height: 132px;
+    will-change: transform;
+    transform: translateX(-220px);
+    animation:
+      path 27s linear infinite,
+      gaitW 27s linear infinite,
+      gaitR 27s linear infinite;
+  }
+  #turn {
+    width: 100%; height: 100%;
+    transform-origin: 50% 100%;
+    animation: turn 27s linear infinite;
+  }
+  svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+  svg * { transform-box: view-box; }
+  .shadow {
+    position: absolute;
+    left: 25%; right: 25%;
+    bottom: -4px;
+    height: 8px;
+    border-radius: 50%;
+    background: rgba(0,0,0,.06);
+  }
+
+  /* ---------- Vue de profil ---------- */
+  #side  { animation: showSide  27s linear infinite; }
+  #front { animation: showFront 27s linear infinite; opacity: 0; }
+
+  .leg {
+    transform-origin: var(--x) 74px;
+    transform: rotate(calc((var(--wa) * var(--s) + var(--ra) * var(--r)) * 1deg));
+    animation:
+      swingW 0.525s ease-in-out infinite alternate,
+      swingR 0.157s ease-in-out infinite alternate;
+    animation-delay: calc(var(--d) * -1.05s), calc(var(--d) * -0.314s);
+  }
+  #sBody {
+    transform: translateY(calc(-1px * (var(--bw) * var(--wa) * 0.05 + var(--br) * var(--ra) * 0.1667)));
+    animation:
+      bobW 0.2625s ease-out infinite alternate,
+      bobR 0.0785s ease-out infinite alternate;
+  }
+  #sHead {
+    transform-origin: 145px 60px;
+    animation: tilt 27s linear infinite;
+  }
+  #sTail {
+    transform-origin: 42px 60px;
+    transform: rotate(calc(var(--sw) * 6deg - var(--tr) * 46deg));
+    animation: sway 1.885s ease-in-out infinite alternate;
+  }
+  #sEye {
+    transform-origin: 154px 43px;
+    animation: blink 4.7s infinite;
+  }
+
+  /* ---------- Vue de face ---------- */
+  #fHead {
+    transform-origin: 100px 70px;
+    animation: nod 2.83s ease-in-out infinite alternate;
+  }
+  #fEyes {
+    transform-origin: 100px 50px;
+    animation: blink 4.7s infinite -2s;
+  }
+  #fTail {
+    transform-origin: 124px 104px;
+    animation: fsway 1.57s ease-in-out infinite alternate;
+  }
+
+  /* ---------- Boucles continues ---------- */
+  @keyframes swingW { from { --s: -1; } to { --s: 1; } }
+  @keyframes swingR { from { --r: -1; } to { --r: 1; } }
+  @keyframes bobW   { from { --bw: 0; } to { --bw: 1; } }
+  @keyframes bobR   { from { --br: 0; } to { --br: 1; } }
+  @keyframes sway   { from { --sw: -1; } to { --sw: 1; } }
+  @keyframes fsway  { from { transform: rotate(-8deg); } to { transform: rotate(8deg); } }
+  @keyframes nod    { from { transform: rotate(-4deg); } to { transform: rotate(4deg); } }
+  @keyframes blink {
+    0%, 45%, 48%, 90%, 93%, 100% { transform: scaleY(1); }
+    46.5%, 91.5%                 { transform: scaleY(.1); }
+  }
+
+  /* ---------- Scénario (27 s par traversée) ----------
+     0.0s  caché            7.3s  caché
+     1.2s  passe la tête    8.3s  marche jusqu'au milieu (7 s)
+     2.9s  se recache      15.9s  se retourne vers nous et raconte une blague (7 s)
+     4.65s repasse la tête 23.8s  court se cacher de l'autre côté
+     5.35s penche la tête  25.0s  sorti                              */
+  @keyframes dir {
+    0%   { transform: none; }
+    50%  { transform: scaleX(-1); }
+    100% { transform: scaleX(-1); }
+  }
+
+  @keyframes path {
+    0.000%      { transform: translateX(-220px); }
+    4.444%  { transform: translateX(-220px); animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+    7.037%  { transform: translateX(-145px); }
+    10.741% { transform: translateX(-145px); animation-timing-function: cubic-bezier(.32, 0, .67, 0); }
+    12.037% { transform: translateX(-220px); }
+    17.222% { transform: translateX(-220px); animation-timing-function: cubic-bezier(.33, 1, .68, 1); }
+    19.815% { transform: translateX(-132px); }
+    25.740% { transform: translateX(-132px); animation-timing-function: cubic-bezier(.32, 0, .67, 0); }
+    27.037% { transform: translateX(-220px); }
+    30.741% { transform: translateX(-220px); }
+    56.667% { transform: translateX(calc(50vw - 110px)); }
+    88.148% { transform: translateX(calc(50vw - 110px)); animation-timing-function: cubic-bezier(.4, 0, .9, .6); }
+    92.592% { transform: translateX(calc(100vw + 20px)); }
+    100.000%    { transform: translateX(calc(100vw + 20px)); }
+  }
+
+  @keyframes gaitW {
+    0.000%, 30.741%       { --wa: 0;  }
+    31.859%, 56.667%    { --wa: 22; }
+    57.756%, 100.000%       { --wa: 0;  }
+  }
+  @keyframes gaitR {
+    0.000%, 88.148%       { --ra: 0;  --tr: 0; }
+    89.267%, 92.592%    { --ra: 42; --tr: 1; }
+    93.696%, 100.000%       { --ra: 0;  --tr: 0; }
+  }
+
+  @keyframes tilt {
+    0.000%, 19.815%    { transform: rotate(0);      animation-timing-function: ease-in-out; }
+    21.111%, 24.445% { transform: rotate(-14deg); animation-timing-function: ease-in-out; }
+    25.740%, 100.000%  { transform: rotate(0); }
+  }
+
+  /* Rotation vers nous : on "écrase" l'image, on échange les vues, on la redéplie */
+  @keyframes turn {
+    0.000%, 58.889%  { transform: scaleX(1);   animation-timing-function: ease-in; }
+    59.722%      { transform: scaleX(.02); animation-timing-function: ease-out; }
+    60.556%      { transform: scaleX(1); }
+    86.481%      { transform: scaleX(1);   animation-timing-function: ease-in; }
+    87.037%      { transform: scaleX(.02); animation-timing-function: ease-out; }
+    87.593%, 100.000% { transform: scaleX(1); }
+  }
+  @keyframes showSide {
+    0.000%, 59.715%    { opacity: 1; }
+    59.723%, 87.026% { opacity: 0; }
+    87.035%, 100.000%  { opacity: 1; }
+  }
+  @keyframes showFront {
+    0.000%, 59.715%    { opacity: 0; }
+    59.723%, 87.026% { opacity: 1; }
+    87.035%, 100.000%  { opacity: 0; }
+  }
+
+
+  body { transition: opacity .6s; }
+
+
+  /* ---------- Bulle de BD ---------- */
+  #speech {
+    position: absolute;
+    left: 50%;
+    bottom: calc(30% + 150px);
+    max-width: min(340px, 80vw);
+    padding: 26px 30px;
+    background: #fff;
+    border: 3.5px solid #111;
+    border-radius: 50%;
+    font: bold 16px/1.3 "Comic Neue", "Comic Sans MS", "Chalkboard SE", cursive;
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    color: #111;
+    text-align: center;
+    transform: translateX(-50%) scale(0);
+    transform-origin: 50% 130%;
+    transition: transform .25s cubic-bezier(.3, 1.6, .5, 1);
+    pointer-events: none;
+    z-index: 2;
+  }
+  #speech.on { transform: translateX(-50%) scale(1); }
+  /* queue de la bulle, vers la tête du chat */
+  #speech::before, #speech::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    border-style: solid;
+    border-color: transparent;
+  }
+  #speech::before { top: 100%; margin-left: -6px; margin-top: -2px; border-width: 30px 12px 0 0; border-top-color: #111; }
+  #speech::after  { top: 100%; margin-left: -2px; margin-top: -7px; border-width: 24px 7px 0 0; border-top-color: #fff; }
+
+  /* ---------- La souris ---------- */
+  #mouse {
+    position: absolute;
+    left: 0;
+    bottom: 30%;
+    width: 50px;
+    height: 30px;
+    opacity: 0;
+    will-change: transform;
+  }
+  #mFlip { position: absolute; inset: 0; transform-origin: 50% 100%; }
+  .mleg  { transform-origin: var(--x) 25px; }
+  #mouse.run .mleg { animation: mleg .06s linear infinite alternate; }
+  #mTail { transform-origin: 8px 22px; animation: mtail .5s ease-in-out infinite alternate; }
+  #mouse.run #mTail { animation-duration: .12s; }
+  #mHead { transform-origin: 32px 20px; }
+  #mouse.sniff #mHead { animation: sniff .11s ease-in-out infinite alternate; }
+  @keyframes mleg  { from { transform: rotate(-35deg); } to { transform: rotate(35deg); } }
+  @keyframes mtail { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
+  @keyframes sniff { from { transform: rotate(-4deg); }  to { transform: rotate(3deg) translateX(1px); } }
+
+  .bubble {
+    position: absolute;
+    left: 50%;
+    bottom: 100%;
+    font: bold 22px sans-serif;
+    color: #c33;
+    transform: translate(-50%, -4px) scale(0);
+    transition: transform .15s;
+    pointer-events: none;
+  }
+  .bubble.on { transform: translate(-50%, -4px) scale(1); }
+  #couic {
+    position: absolute;
+    left: 0;
+    bottom: 30%;
+    font: bold 20px "Comic Neue", "Comic Sans MS", cursive;
+    text-transform: uppercase;
+    color: #111;
+    opacity: 0;
+    transition: opacity .2s;
+    pointer-events: none;
+  }
+  #couic.on { opacity: 1; }
+
+  /* Le chat assis, la souris coincée sous les pattes */
+  #fMouse { display: none; }
+  .caught #fMouse { display: inline; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .leg, #sBody, #sTail, #fTail, #fHead { animation: none; }
+  }
+</style>
+</head>
+<body>
+<div class="ground"></div>
+<div id="speech"></div>
+
+<div class="stage">
+  <!-- La souris (profil, regarde vers la droite) -->
+  <div id="mouse">
+    <div id="mFlip">
+      <svg viewBox="0 0 50 30">
+        <path id="mTail" d="M8 22 Q-4 20 -10 26 Q-15 30 -20 26" fill="none" stroke="#999" stroke-width="1.6" stroke-linecap="round"/>
+        <g fill="#888">
+          <line class="mleg" style="--x:16px" x1="16" y1="25" x2="16" y2="30" stroke="#777" stroke-width="2.5" stroke-linecap="round"/>
+          <line class="mleg" style="--x:30px; animation-delay:-.03s" x1="30" y1="25" x2="30" y2="30" stroke="#777" stroke-width="2.5" stroke-linecap="round"/>
+          <ellipse cx="22" cy="20" rx="15" ry="9" stroke="#111" stroke-width="1.8"/>
+          <g id="mHead">
+            <path d="M30 12 Q42 13 48 20 Q42 25 30 26 Z" stroke="#111" stroke-width="1.8" stroke-linejoin="round"/>
+            <circle cx="33" cy="11" r="5" fill="#999" stroke="#111" stroke-width="1.5"/>
+            <circle cx="33" cy="11" r="3" fill="#f3b3b3"/>
+            <circle cx="40" cy="17" r="1.5" fill="#111"/>
+            <circle cx="48" cy="20" r="1.6" fill="#f3b3b3"/>
+            <g stroke="#bbb" stroke-width=".6">
+              <line x1="46" y1="20" x2="54" y2="17"/>
+              <line x1="46" y1="21" x2="55" y2="22"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+    <div class="bubble" id="bubble">!</div>
+  </div>
+  <div id="couic">couic !</div>
+
+  <div id="cat">
+    <div id="turn">
+      <div class="shadow"></div>
+
+      <!-- Vue de profil (regarde vers la droite) -->
+      <svg id="side" viewBox="0 0 200 120">
+        <g id="sBody" stroke="#111" stroke-linecap="round" stroke-linejoin="round">
+          <g id="sTail" fill="none">
+            <path d="M42 60 Q20 50 18 22" stroke-width="12"/>
+            <path d="M42 60 Q20 50 18 22" stroke="#f29a38" stroke-width="6.5"/>
+            <path d="M20 33 L19 25" stroke="#c96f1c" stroke-width="6.5"/>
+          </g>
+          <!-- pattes du fond (plus sombres) -->
+          <g class="leg" style="--x:70px;  --d:.5">
+            <line x1="70" y1="74" x2="70" y2="105" stroke-width="13"/>
+            <line x1="70" y1="74" x2="70" y2="105" stroke="#d9822b" stroke-width="7.5"/>
+            <ellipse cx="73" cy="107" rx="7" ry="4" fill="#d9822b" stroke-width="3"/>
+          </g>
+          <g class="leg" style="--x:120px; --d:.75">
+            <line x1="120" y1="74" x2="120" y2="105" stroke-width="13"/>
+            <line x1="120" y1="74" x2="120" y2="105" stroke="#d9822b" stroke-width="7.5"/>
+            <ellipse cx="123" cy="107" rx="7" ry="4" fill="#d9822b" stroke-width="3"/>
+          </g>
+          <!-- pattes de devant -->
+          <g class="leg" style="--x:58px;  --d:0">
+            <line x1="58" y1="74" x2="58" y2="105" stroke-width="13"/>
+            <line x1="58" y1="74" x2="58" y2="105" stroke="#f29a38" stroke-width="7.5"/>
+            <ellipse cx="61" cy="107" rx="7" ry="4" fill="#fff3dc" stroke-width="3"/>
+          </g>
+          <g class="leg" style="--x:108px; --d:.25">
+            <line x1="108" y1="74" x2="108" y2="105" stroke-width="13"/>
+            <line x1="108" y1="74" x2="108" y2="105" stroke="#f29a38" stroke-width="7.5"/>
+            <ellipse cx="111" cy="107" rx="7" ry="4" fill="#fff3dc" stroke-width="3"/>
+          </g>
+          <ellipse cx="88" cy="66" rx="48" ry="22" fill="#f29a38" stroke-width="3.5"/>
+          <ellipse cx="92" cy="77" rx="30" ry="8" fill="#fff3dc" stroke="none"/>
+          <g fill="none" stroke="#c96f1c" stroke-width="3.2">
+            <path d="M66 47 Q69 53 65 59"/>
+            <path d="M80 45 Q83 52 79 58"/>
+            <path d="M94 45 Q97 52 93 58"/>
+            <path d="M108 47 Q111 53 107 59"/>
+          </g>
+          <g id="sHead">
+            <!-- collier + grelot -->
+            <path d="M127 58 Q133 70 145 67" fill="none" stroke-width="8"/>
+            <path d="M127 58 Q133 70 145 67" fill="none" stroke="#d6262b" stroke-width="4.5"/>
+            <circle cx="139" cy="71" r="3.8" fill="#ffd23f" stroke-width="2"/>
+            <polygon points="127,34 130,11 145,27" fill="#f29a38" stroke-width="3.5"/>
+            <polygon points="131,28 132,18 139,26" fill="#f7a6b0" stroke="none"/>
+            <polygon points="149,25 162,9 164,35" fill="#f29a38" stroke-width="3.5"/>
+            <circle cx="145" cy="46" r="22" fill="#f29a38" stroke-width="3.5"/>
+            <g fill="none" stroke="#c96f1c" stroke-width="2.8">
+              <path d="M139 26 L141 33"/>
+              <path d="M146 25 L146 32"/>
+              <path d="M126 44 L132 45"/>
+            </g>
+            <ellipse cx="163" cy="54" rx="10" ry="7.5" fill="#fff3dc" stroke-width="3"/>
+            <ellipse cx="171" cy="49" rx="3.5" ry="2.8" fill="#f27a8a" stroke-width="1.8"/>
+            <path d="M162 59 Q166 62 170 59" fill="none" stroke-width="1.8"/>
+            <g id="sEye">
+              <ellipse cx="154" cy="42" rx="5.5" ry="7" fill="#fff" stroke-width="2.5"/>
+              <circle cx="156" cy="43" r="3" fill="#111" stroke="none"/>
+              <circle cx="157" cy="41.5" r="1" fill="#fff" stroke="none"/>
+            </g>
+            <g stroke-width="1.2">
+              <line x1="168" y1="55" x2="190" y2="51"/>
+              <line x1="168" y1="58" x2="191" y2="59"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+
+      <!-- Vue de face (assis, nous regarde) -->
+      <svg id="front" viewBox="0 0 200 120">
+        <g stroke="#111" stroke-linecap="round" stroke-linejoin="round">
+          <g id="fTail" fill="none">
+            <path d="M124 104 Q152 110 148 82" stroke-width="12"/>
+            <path d="M124 104 Q152 110 148 82" stroke="#f29a38" stroke-width="6.5"/>
+            <path d="M148.5 91 L148 84" stroke="#c96f1c" stroke-width="6.5"/>
+          </g>
+          <ellipse cx="100" cy="88" rx="29" ry="24" fill="#f29a38" stroke-width="3.5"/>
+          <ellipse cx="100" cy="93" rx="16" ry="16" fill="#fff3dc" stroke="none"/>
+          <g fill="none" stroke="#c96f1c" stroke-width="3">
+            <path d="M73 84 L80 86"/><path d="M72 93 L79 94"/>
+            <path d="M127 84 L120 86"/><path d="M128 93 L121 94"/>
+          </g>
+          <g id="fMouse">
+            <path d="M112 112 Q130 118 136 108 Q139 101 133 100" fill="none" stroke="#777" stroke-width="1.8"/>
+            <ellipse cx="104" cy="111" rx="10" ry="5" fill="#9a9a9a" stroke-width="2"/>
+          </g>
+          <ellipse cx="91"  cy="110" rx="8" ry="4.5" fill="#fff3dc" stroke-width="3"/>
+          <ellipse cx="109" cy="110" rx="8" ry="4.5" fill="#fff3dc" stroke-width="3"/>
+          <!-- collier + grelot -->
+          <path d="M78 72 Q100 86 122 72" fill="none" stroke-width="8"/>
+          <path d="M78 72 Q100 86 122 72" fill="none" stroke="#d6262b" stroke-width="4.5"/>
+          <circle cx="100" cy="84" r="4.2" fill="#ffd23f" stroke-width="2.2"/>
+          <g id="fHead">
+            <polygon points="78,41 80,13 97,29" fill="#f29a38" stroke-width="3.5"/>
+            <polygon points="82,32 83,21 91,29" fill="#f7a6b0" stroke="none"/>
+            <polygon points="103,29 120,13 122,41" fill="#f29a38" stroke-width="3.5"/>
+            <polygon points="109,29 117,21 118,32" fill="#f7a6b0" stroke="none"/>
+            <circle cx="100" cy="52" r="25" fill="#f29a38" stroke-width="3.5"/>
+            <g fill="none" stroke="#c96f1c" stroke-width="2.8">
+              <path d="M94 29 L95 36"/><path d="M100 28 L100 36"/><path d="M106 29 L105 36"/>
+              <path d="M76 50 L82 51"/><path d="M124 50 L118 51"/>
+            </g>
+            <g id="fEyes">
+              <ellipse cx="90"  cy="47" rx="6.5" ry="8" fill="#fff" stroke-width="2.5"/>
+              <ellipse cx="110" cy="47" rx="6.5" ry="8" fill="#fff" stroke-width="2.5"/>
+              <circle cx="91"  cy="49" r="3.4" fill="#111" stroke="none"/>
+              <circle cx="109" cy="49" r="3.4" fill="#111" stroke="none"/>
+              <circle cx="92"  cy="47.5" r="1.1" fill="#fff" stroke="none"/>
+              <circle cx="110" cy="47.5" r="1.1" fill="#fff" stroke="none"/>
+            </g>
+            <ellipse cx="94"  cy="63" rx="7.5" ry="5.5" fill="#fff3dc" stroke-width="2.8"/>
+            <ellipse cx="106" cy="63" rx="7.5" ry="5.5" fill="#fff3dc" stroke-width="2.8"/>
+            <path d="M96 57 Q100 55 104 57 Q102 61 100 61 Q98 61 96 57 Z" fill="#f27a8a" stroke-width="1.8"/>
+            <path d="M97 67 Q100 70 103 67" fill="none" stroke-width="1.8"/>
+            <g stroke-width="1.2">
+              <line x1="86"  y1="62" x2="62"  y2="57"/>
+              <line x1="86"  y1="65" x2="61"  y2="66"/>
+              <line x1="114" y1="62" x2="138" y2="57"/>
+              <line x1="114" y1="65" x2="139" y2="66"/>
+            </g>
+          </g>
+        </g>
+      </svg>
+    </div>
+  </div>
+</div>
+<script>
+/* ---------- 2e animation : la souris, puis le chat qui bondit ----------
+   Le chat fait sa traversée (CSS) ; dès qu'il est sorti à droite,
+   le script prend la main : la souris zigzague par à-coups,
+   s'arrête, et le chat surgit pour lui sauter dessus.           */
+const $ = s => document.querySelector(s);
+const stage = $('.stage'), cat = $('#cat'), turn = $('#turn'),
+      side = $('#side'), front = $('#front'), sHead = $('#sHead'),
+      mouse = $('#mouse'), mFlip = $('#mFlip'), bubble = $('#bubble'), couic = $('#couic');
+const cssAnimated = [stage, cat, turn, side, front, sHead];
+
+const CAT_OUT_MS = 25300;   // le chat a fini de traverser l'écran
+const rand  = (a, b) => a + Math.random() * (b - a);
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const wait  = ms => new Promise(r => setTimeout(r, ms));
+const easeOut = p => 1 - (1 - p) ** 3;
+const tween = (ms, fn) => new Promise(done => {
+  const t0 = performance.now();
+  (function frame(now) {
+    const p = Math.min(1, (now - t0) / ms);
+    fn(p);
+    p < 1 ? requestAnimationFrame(frame) : done();
+  })(t0);
+});
+
+let c = {}, m = {};
+function drawCat() {
+  cat.style.transform  = `translate(${c.x}px, ${c.y}px)`;
+  turn.style.transform = `scale(${c.flip * c.sx}, ${c.sy}) rotate(${c.rot}deg)`;
+}
+function drawMouse(bob = 0) {
+  mouse.style.transform = `translate(${m.x}px, ${m.y + bob}px)`;
+  mFlip.style.transform = `scaleX(${m.flip})`;
+}
+function gait(wa, ra, tr) {
+  cat.style.setProperty('--wa', wa);
+  cat.style.setProperty('--ra', ra);
+  cat.style.setProperty('--tr', tr);
+}
+
+/* Relance la traversée du chat (animations CSS) depuis le début */
+function startIntro() {
+  cssAnimated.forEach(el => el.style.animation = 'none');
+  void document.body.offsetWidth;
+  cssAnimated.forEach(el => el.removeAttribute('style'));
+  mouse.className = ''; mouse.style.opacity = 0;
+  couic.classList.remove('on'); bubble.classList.remove('on');
+  document.body.classList.remove('caught');
+  scheduleJoke();
+  setTimeout(hunt, CAT_OUT_MS);
+}
+
+async function hunt() {
+  // Le script prend le contrôle du chat (hors écran à droite)
+  cssAnimated.forEach(el => el.style.animation = 'none');
+  side.style.opacity = 1; front.style.opacity = 0;
+  c = { x: innerWidth + 40, y: 0, flip: 1, sx: 1, sy: 1, rot: 0 };
+  drawCat(); gait(0, 0, 0);
+
+  await mouseWander();
+  await catPounce();
+
+  await wait(3500);
+  document.body.style.opacity = 0;
+  await wait(700);
+  startIntro();
+  document.body.style.opacity = 1;
+}
+
+/* Un sprint de la souris : départ brusque, freinage sec */
+async function dash(nx, ny) {
+  const x0 = m.x, y0 = m.y, d = Math.hypot(nx - x0, ny - y0);
+  if (Math.abs(nx - x0) > 2) m.flip = nx > x0 ? 1 : -1;
+  mouse.classList.add('run');
+  await tween(Math.max(110, d / rand(380, 680) * 1000), p => {
+    const e = easeOut(p);
+    m.x = x0 + (nx - x0) * e;
+    m.y = y0 + (ny - y0) * e;
+    drawMouse(-Math.abs(Math.sin(p * d / 9)) * 2);
+  });
+  mouse.classList.remove('run');
+  drawMouse();
+}
+
+async function mouseWander() {
+  const W = innerWidth;
+  m = { x: -60, y: rand(-10, 10), flip: 1 };
+  drawMouse();
+  mouse.style.opacity = 1;
+
+  let zig = Math.random() < .5 ? 1 : -1;
+  await dash(rand(90, 180), m.y + zig * rand(15, 30));
+
+  const n = Math.floor(rand(11, 17));
+  for (let i = 0; i < n; i++) {
+    // pause : courte la plupart du temps, parfois plus longue
+    await wait(Math.random() < .25 ? rand(350, 750) : rand(50, 240));
+
+    // petite hésitation : demi-tour sur place
+    if (Math.random() < .2) {
+      m.flip *= -1; drawMouse(); await wait(rand(90, 220));
+      m.flip *= -1; drawMouse(); await wait(rand(40, 120));
+    }
+
+    zig = -zig;
+    const dir = Math.random() < .7 ? m.flip : -m.flip;
+    let nx = m.x + dir * rand(40, 200);
+    if (nx < 30 || nx > W - 90) nx = m.x - dir * rand(40, 200);
+    nx = clamp(nx, 30, W - 90);
+    if (i === n - 1) nx = clamp(nx, W * .25, W * .7);   // laisse de l'élan au chat
+    const ny = clamp(m.y + zig * rand(15, 40), -45, 30);
+    await dash(nx, ny);
+  }
+  mouse.classList.add('sniff');   // elle s'arrête et renifle
+}
+
+async function catPounce() {
+  const W = innerWidth;
+  const dir = m.x > W / 2 ? 1 : -1;          // 1 : arrive de la gauche, regarde à droite
+  const paw = dir > 0 ? 130 : 90;            // position des pattes avant dans le chat
+  const landX = m.x + 25 - paw, y = m.y + 12;
+  const crouchX = landX - dir * 250;
+  const stalkX  = crouchX - dir * 120;
+  const startX  = dir > 0 ? -240 : W + 20;
+  c = { x: startX, y, flip: dir, sx: 1, sy: 1, rot: 0 };
+  drawCat();
+
+  await wait(700);
+
+  // arrive en courant…
+  gait(0, 42, 1);
+  await tween(Math.abs(stalkX - startX) / 700 * 1000, p => { c.x = startX + (stalkX - startX) * p; drawCat(); });
+
+  // …puis s'approche à pas de loup, ventre à terre
+  gait(14, 0, 0);
+  await tween(1100, p => {
+    const e = easeOut(p);
+    c.x = stalkX + (crouchX - stalkX) * p; c.sy = 1 - .12 * e; c.sx = 1 + .04 * e; drawCat();
+  });
+  gait(0, 0, 0);
+
+  // se tasse et remue l'arrière-train
+  await tween(900, p => { c.rot = Math.sin(p * Math.PI * 6) * 2; c.sy = .88 - .04 * p; drawCat(); });
+
+  // la souris le voit… trop tard
+  mouse.classList.remove('sniff');
+  bubble.classList.add('on');
+
+  // BOND !
+  gait(0, 0, 1);
+  const x0 = c.x;
+  await tween(520, p => {
+    c.x = x0 + (landX - x0) * p;
+    c.y = y - 130 * 4 * p * (1 - p);
+    c.rot = -14 + 28 * p; c.sx = 1.05; c.sy = 1.08;
+    drawCat();
+  });
+  c.y = y; c.rot = 0;
+  mouse.style.opacity = 0; bubble.classList.remove('on');
+  couic.style.transform = `translate(${m.x}px, ${m.y - 70}px)`;
+  couic.classList.add('on');
+
+  // atterrissage écrasé
+  await tween(280, p => { const e = easeOut(p); c.sy = .8 + .2 * e; c.sx = 1.12 - .12 * e; drawCat(); });
+  gait(0, 0, 0);
+  await wait(700);
+  couic.classList.remove('on');
+
+  // se retourne vers nous, fier de sa prise
+  document.body.classList.add('caught');
+  await tween(180, p => { c.sx = 1 - .98 * p; drawCat(); });
+  side.style.opacity = 0; front.style.opacity = 1; c.flip = 1;
+  await tween(180, p => { c.sx = .02 + .98 * p; drawCat(); });
+}
+
+/* ---------- La blague du chat, quand il s'arrête au milieu ---------- */
+const JOKES = [
+  "Une souris qui court vite, c'est un repas qui s'échauffe.",
+  "J'ai arrêté de courir après le temps. Maintenant, c'est lui qui me suit.",
+  "Huit heures de sommeil par jour, c'est un minimum. Par sieste.",
+  "Je n'ai pas neuf vies. J'en ai une seule, mais je la fais durer.",
+  "Le café, c'est comme la sieste : ça ne marche que si on en prend deux.",
+  "Si on ne doit pas parler la bouche pleine, comment font les poissons ?",
+  "Je ne fais rien de la journée. Et le soir, je me repose.",
+  "Le plus dur, quand on ne fait rien, c'est de savoir quand on a fini.",
+];
+const speech = $('#speech');
+const SPEECH_ON_MS = 16700, SPEECH_OFF_MS = 22900;   // pendant qu'il nous regarde
+let speechTimers = [];
+function scheduleJoke() {
+  speechTimers.forEach(clearTimeout);
+  speech.classList.remove('on');
+  speechTimers = [
+    setTimeout(() => {
+      speech.textContent = JOKES[Math.floor(Math.random() * JOKES.length)];
+      speech.classList.add('on');
+    }, SPEECH_ON_MS),
+    setTimeout(() => speech.classList.remove('on'), SPEECH_OFF_MS),
+  ];
+}
+
+startIntro();
+</script>
+</body>
+</html>
